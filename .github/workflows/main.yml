@@ -1,0 +1,54 @@
+
+name: CI - Build and Push Docker Image
+
+on:
+  push:
+    branches:
+      - master
+
+jobs:
+  build-and-push:
+    runs-on: ubuntu-latest
+    steps:
+      # 1. Checkout do código fonte do repositório
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      # 2. Gerar/incrementar versão semver automaticamente e criar uma tag no GitHub
+      - name: Bump version and create tag
+        id: tag_version
+        uses: mathieudutour/github-tag-action@v6.1
+        with:
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+
+      # 3. Build da imagem Docker com a tag 'latest' e cria a tag semver a partir dela
+      - name: Build Docker image
+        run: |
+          docker build -t ${{ secrets.DOCKERHUB_USERNAME }}/simple-php-website:latest .
+          docker tag ${{ secrets.DOCKERHUB_USERNAME }}/simple-php-website:latest ${{ secrets.DOCKERHUB_USERNAME }}/simple-php-website:${{ steps.tag_version.outputs.new_tag }}
+
+      # 4. Análise de vulnerabilidades na imagem versionada (semver) usando Trivy
+      - name: Scan Docker image for vulnerabilities
+        uses: aquasecurity/trivy-action@v0.14.0
+        with:
+          image-ref: ${{ secrets.DOCKERHUB_USERNAME }}/simple-php-website:${{ steps.tag_version.outputs.new_tag }}
+
+      # 5. Login no Docker Hub usando secrets do repositório
+      - name: Login to Docker Hub
+        uses: docker/login-action@v3
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      # 6. Push das imagens Docker com as tags 'latest' e semver para o Docker Hub
+      - name: Push Docker images
+        run: |
+          docker push ${{ secrets.DOCKERHUB_USERNAME }}/simple-php-website:latest
+          docker push ${{ secrets.DOCKERHUB_USERNAME }}/simple-php-website:${{ steps.tag_version.outputs.new_tag }}
+
+# Comentários gerais:
+# - O workflow é acionado em cada push na branch master.
+# - O versionamento semver é gerado automaticamente e incrementado a cada build.
+# - O scan de vulnerabilidades é feito apenas na imagem versionada.
+# - As credenciais do Docker Hub devem ser configuradas como secrets no repositório (DOCKERHUB_USERNAME e DOCKERHUB_TOKEN).
+# - O push envia as imagens com as tags latest e semver para o Docker Hub.
